@@ -43,44 +43,47 @@ The routes mirror a typical migration: the old routes to `events` are kept but d
 | route-heartbeat-to-hotpath | `ObjectType = 'HeartbeatRequest' AND SystemGuid = '<target guid>'` | ep-hotpath | true |
 | fallback | messages that match no route | events | true |
 
-The `SystemGuid` values in `scripts/config.ps1` are placeholders (`11111111-...` is the target system, `aaaaaaaa-...` is "some other system"). Override them with `LAB_SYSTEM_GUID` and `LAB_SYSTEM_GUID_OTHER` if you want.
+The `SystemGuid` values in `scripts/config.sh` are placeholders (`11111111-...` is the target system, `aaaaaaaa-...` is "some other system"). Override them with `LAB_SYSTEM_GUID` and `LAB_SYSTEM_GUID_OTHER` if you want.
 
 ## Prerequisites
 
 - An Azure subscription where you can create resources (a sandbox subscription is ideal)
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) with the `azure-iot` extension (the deploy script installs or upgrades it)
-- PowerShell 7+ (Windows, macOS, Linux, or Azure Cloud Shell in PowerShell mode)
+- Bash (Linux, macOS, WSL on Windows, or Azure Cloud Shell in Bash mode)
 - Python 3.9+
 
-Only one Free (F1) IoT Hub is allowed per subscription. If you already have one, set `$env:LAB_HUB_SKU = 'S1'`. The Event Hubs Basic namespace has a small hourly cost, so run the cleanup script when you are done.
+Only one Free (F1) IoT Hub is allowed per subscription. If you already have one, run `export LAB_HUB_SKU=S1`. The Event Hubs Basic namespace has a small hourly cost, so run the cleanup script when you are done.
 
 ## Quick start
 
-```powershell
+```bash
 az login
 az account set --subscription "<your sandbox subscription>"
 
 # Pick a short unique suffix (lowercase letters and digits) and keep it for the whole session
-$env:LAB_SUFFIX = 'abc12'
-# Optional: $env:LAB_LOCATION = 'eastus2'
+export LAB_SUFFIX=abc12
+# Optional: export LAB_LOCATION=eastus2
 
 # Python dependencies
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1          # on Linux/macOS: source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r src/requirements.txt
 
+# Make the scripts executable (only needed once, git keeps the bit after you commit it)
+chmod +x scripts/*.sh scripts/scenarios/*.sh
+
 # Infrastructure, routing and local .env
-.\scripts\01-deploy-infra.ps1
-.\scripts\02-configure-routing.ps1
-.\scripts\03-export-env.ps1
+./scripts/01-deploy-infra.sh
+./scripts/02-configure-routing.sh
+./scripts/03-export-env.sh
 ```
 
-`03-export-env.ps1` writes a `.env` file with connection strings for the Python tools. It is in `.gitignore`, keep it out of source control.
+`03-export-env.sh` writes a `.env` file with connection strings for the Python tools. It is in `.gitignore`, keep it out of source control.
 
-Open a second terminal (same folder, venv activated) and leave the consumer running:
+Open a second terminal (same folder, venv activated, same `LAB_SUFFIX`) and leave the consumer running:
 
-```powershell
-python src/consume.py --endpoint all --seconds 300
+```bash
+python3 src/consume.py --endpoint all --seconds 300
 ```
 
 Each received message is printed with the endpoint that delivered it, the routing fields, and where those fields were found (`fields=app` for application properties, `fields=body` for the JSON body).
@@ -89,8 +92,8 @@ Each received message is printed with the endpoint that delivered it, the routin
 
 ### 1. Matched messages disappear from built-in events
 
-```powershell
-.\scripts\scenarios\scenario-1-builtin-starvation.ps1
+```bash
+./scripts/scenarios/scenario-1-builtin-starvation.sh
 ```
 
 The script sends one message per row of the routing table above, with `ObjectType`, `ObjectVersion` and `SystemGuid` as application properties.
@@ -111,20 +114,20 @@ Why: once any route exists, the built-in endpoint only receives what a route sen
 
 Fix and compare:
 
-```powershell
-.\scripts\scenarios\scenario-1-builtin-starvation.ps1 -ApplyFix   # enables explicit routes to events
-.\scripts\scenarios\scenario-1-builtin-starvation.ps1             # listener messages now also reach builtin
-.\scripts\scenarios\scenario-1-builtin-starvation.ps1 -Revert
+```bash
+./scripts/scenarios/scenario-1-builtin-starvation.sh --apply-fix   # enables explicit routes to events
+./scripts/scenarios/scenario-1-builtin-starvation.sh               # listener messages now also reach builtin
+./scripts/scenarios/scenario-1-builtin-starvation.sh --revert
 ```
 
 A message that matches several routes is delivered to each of their endpoints (once per endpoint), so enabling a route to `events` with the same condition makes the message go to both places.
 
-To send with the CLI simulator instead of Python, add `-UseCli`. It uses `az iot device simulate` with `--properties "ObjectType=...;ObjectVersion=...;SystemGuid=..."`.
+To send with the CLI simulator instead of Python, add `--use-cli`. It uses `az iot device simulate` with `--properties "ObjectType=...;ObjectVersion=...;SystemGuid=..."`.
 
 ### 2. Routing fields in the body instead of application properties
 
-```powershell
-.\scripts\scenarios\scenario-2-body-vs-properties.ps1
+```bash
+./scripts/scenarios/scenario-2-body-vs-properties.sh
 ```
 
 The script adds a route that queries the body (`$body.ObjectType = 'NewEventMessage' AND ...`) and then sends the same message twice with the fields only in the JSON body:
@@ -136,7 +139,7 @@ The script adds a route that queries the body (`$body.ObjectType = 'NewEventMess
 
 Also notice that neither message matches the original property based routes: a query on `ObjectType` reads application properties, not the body.
 
-Routing can only evaluate body queries when the message sets content type `application/json` and a UTF content encoding (UTF-8, UTF-16 or UTF-32). With the CLI you set them as system properties (Bash shown, for example Azure Cloud Shell, because passing JSON with quotes from PowerShell to `az` on Windows is error prone):
+Routing can only evaluate body queries when the message sets content type `application/json` and a UTF content encoding (UTF-8, UTF-16 or UTF-32). With the CLI you set them as system properties:
 
 ```bash
 az iot device send-d2c-message -n <hub> -d sim-device-01 \
@@ -144,24 +147,24 @@ az iot device send-d2c-message -n <hub> -d sim-device-01 \
   --data '{"ObjectType":"NewEventMessage","ObjectVersion":"1","SystemGuid":"11111111-2222-3333-4444-555555555555"}'
 ```
 
-Remove the extra route with `-Revert`.
+Remove the extra route with `--revert`.
 
 ### 3. Unhealthy custom endpoint
 
-```powershell
-.\scripts\scenarios\scenario-3-unhealthy-endpoint.ps1 -Break     # renews the Send key used by ep-hotpath
-.\scripts\scenarios\scenario-3-unhealthy-endpoint.ps1            # sends heartbeats and runs diagnostics
-.\scripts\scenarios\scenario-3-unhealthy-endpoint.ps1 -Fix       # updates ep-hotpath with a valid connection string
+```bash
+./scripts/scenarios/scenario-3-unhealthy-endpoint.sh --break   # renews the Send key used by ep-hotpath
+./scripts/scenarios/scenario-3-unhealthy-endpoint.sh           # sends heartbeats and runs diagnostics
+./scripts/scenarios/scenario-3-unhealthy-endpoint.sh --fix     # updates ep-hotpath with a valid connection string
 ```
 
-Use `-Break -Method DeleteEventHub` to simulate a missing destination instead of a bad key (`-Fix` recreates it; run `03-export-env.ps1` again afterwards).
+Use `--break delete-event-hub` to simulate a missing destination instead of a bad key (`--fix` recreates it; run `./scripts/03-export-env.sh` again afterwards).
 
 Expected result: after some minutes `ep-hotpath` reports `unhealthy` (later `dead`) with a `lastKnownError`, and the heartbeats do not show up anywhere. They are not redirected to `events`, because fallback only handles messages that match no route.
 
 ## Diagnostics
 
-```powershell
-.\scripts\diagnostics.ps1 -LookbackMinutes 60
+```bash
+./scripts/diagnostics.sh 60    # lookback in minutes
 ```
 
 It prints:
@@ -191,27 +194,27 @@ Other useful tools:
 
 ## Cleanup
 
-```powershell
-.\scripts\99-cleanup.ps1
+```bash
+./scripts/99-cleanup.sh
 ```
 
-Deletes the resource group (asks for confirmation, use `-Yes` to skip) and removes the local `.env`.
+Deletes the resource group (asks for confirmation, use `--yes` to skip) and removes the local `.env`.
 
 ## Repository layout
 
 ```
 .
 ├── scripts/
-│   ├── config.ps1                     shared settings (names, SKU, placeholder GUIDs)
-│   ├── 01-deploy-infra.ps1            resource group, IoT Hub, device, Event Hubs
-│   ├── 02-configure-routing.ps1       endpoints, routes, fallback
-│   ├── 03-export-env.ps1              writes .env for the Python tools
-│   ├── diagnostics.ps1                endpoint health, routing metrics, routes
-│   ├── 99-cleanup.ps1                 deletes the resource group
+│   ├── config.sh                      shared settings and helpers (names, SKU, placeholder GUIDs)
+│   ├── 01-deploy-infra.sh             resource group, IoT Hub, device, Event Hubs
+│   ├── 02-configure-routing.sh        endpoints, routes, fallback
+│   ├── 03-export-env.sh               writes .env for the Python tools
+│   ├── diagnostics.sh                 endpoint health, routing metrics, routes
+│   ├── 99-cleanup.sh                  deletes the resource group
 │   └── scenarios/
-│       ├── scenario-1-builtin-starvation.ps1
-│       ├── scenario-2-body-vs-properties.ps1
-│       └── scenario-3-unhealthy-endpoint.ps1
+│       ├── scenario-1-builtin-starvation.sh
+│       ├── scenario-2-body-vs-properties.sh
+│       └── scenario-3-unhealthy-endpoint.sh
 └── src/
     ├── send_messages.py               simulated device (azure-iot-device)
     ├── consume.py                     reader for builtin, listener, hotpath (azure-eventhub)

@@ -95,7 +95,7 @@ def main():
     for name in names:
         conn = os.getenv(ENDPOINTS[name])
         if not conn:
-            sys.exit(f"{ENDPOINTS[name]} is missing. Run scripts/03-export-env.ps1 first.")
+            sys.exit(f"{ENDPOINTS[name]} is missing. Run scripts/03-export-env.sh first.")
         t = threading.Thread(target=run, args=(name, conn, args.seconds, args.from_start), daemon=True)
         t.start()
         threads.append(t)

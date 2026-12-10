@@ -83,7 +83,7 @@ def main():
 
     conn = os.getenv("DEVICE_CONNECTION_STRING")
     if not conn:
-        sys.exit("DEVICE_CONNECTION_STRING is missing. Run scripts/03-export-env.ps1 first.")
+        sys.exit("DEVICE_CONNECTION_STRING is missing. Run scripts/03-export-env.sh first.")
     guids = {"target": os.getenv("SYSTEM_GUID_TARGET"), "other": os.getenv("SYSTEM_GUID_OTHER")}
 
     if args.preset == "mix":
