@@ -1,0 +1,8 @@
+# Local secrets and state produced by the lab scripts
+.env
+*.local.ps1
+
+# Python
+.venv/
+__pycache__/
+*.pyc
